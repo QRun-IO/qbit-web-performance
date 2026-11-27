@@ -306,9 +306,13 @@ public final class WebPerfWidgets
                   }
                }
             }
-            String title = "Lab data (Lighthouse " + (version == null ? "?" : version) + ", latest test " + Html.ago(newest, Instant.now())
-               + "). Lab scores vary from run to run; trends and regressions use medians. " + noKeyText(runtime);
-            return (new RenderWidgetOutput(new MultiStatisticsData().withTitle(title.trim()).withStatisticsGroupData(groups)));
+            ////////////////////////////////////////////////////////////////////////////////////
+            // the card title is the widget label, so the source note is a group of its own //
+            ////////////////////////////////////////////////////////////////////////////////////
+            groups.add(0, new MultiStatisticsData.StatisticsGroupData().withIcon("science").withHeader("Lab data (Lighthouse " + (version == null ? "?" : version) + ")")
+               .withSubheader(("Latest test " + Html.ago(newest, Instant.now()) + ". Lab scores vary from run to run; trends and regressions use medians. " + noKeyText(runtime)).trim())
+               .withStatisticList(List.of()));
+            return (new RenderWidgetOutput(new MultiStatisticsData().withStatisticsGroupData(groups)));
          }
          catch(SQLException e)
          {
