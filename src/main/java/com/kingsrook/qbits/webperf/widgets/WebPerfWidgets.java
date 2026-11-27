@@ -32,6 +32,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -47,7 +48,11 @@ import com.kingsrook.qqq.backend.core.exceptions.QException;
 import com.kingsrook.qqq.backend.core.model.actions.widgets.RenderWidgetInput;
 import com.kingsrook.qqq.backend.core.model.actions.widgets.RenderWidgetOutput;
 import com.kingsrook.qqq.backend.core.model.dashboard.widgets.ChartData;
+import com.kingsrook.qqq.backend.core.model.dashboard.widgets.FieldValueListData;
+import com.kingsrook.qqq.backend.core.model.dashboard.widgets.MultiStatisticsData;
 import com.kingsrook.qqq.backend.core.model.dashboard.widgets.RawHTML;
+import com.kingsrook.qqq.backend.core.model.dashboard.widgets.TableData;
+import com.kingsrook.qqq.backend.core.model.metadata.fields.QFieldType;
 
 
 /*******************************************************************************
@@ -119,6 +124,76 @@ public final class WebPerfWidgets
 
 
    /*******************************************************************************
+    ** A typed table column.
+    *******************************************************************************/
+   static TableData.Column column(String type, String header, String accessor)
+   {
+      return (new TableData.Column(type, header, accessor, null, "left").withVerticalAlign("top"));
+   }
+
+
+
+   /*******************************************************************************
+    ** A typed table without pagination controls and with a plain empty state.
+    *******************************************************************************/
+   static TableData table(List<TableData.Column> columns, List<Map<String, Object>> rows, String empty, String linkText, String linkUrl)
+   {
+      TableData table = new TableData(null, columns, rows)
+         .withRowsPerPage(Math.max(10, rows.size()))
+         .withHidePaginationDropdown(true)
+         .withNoRowsFoundHTML(Html.escape(empty));
+      if(linkText != null)
+      {
+         table.setLinkText(linkText);
+         table.setLinkURL(linkUrl);
+      }
+      return (table);
+   }
+
+
+
+   /*******************************************************************************
+    ** A table row from alternating accessor / value arguments.
+    *******************************************************************************/
+   static Map<String, Object> tableRow(Object... keyValues)
+   {
+      Map<String, Object> row = new LinkedHashMap<>();
+      for(int i = 0; i < keyValues.length; i += 2)
+      {
+         row.put((String) keyValues[i], keyValues[i + 1]);
+      }
+      return (row);
+   }
+
+
+
+   /*******************************************************************************
+    ** A label / value list widget from alternating label and value arguments.
+    *******************************************************************************/
+   static RenderWidgetOutput fieldValues(String... labelsAndValues)
+   {
+      FieldValueListData data = new FieldValueListData();
+      for(int i = 0; i < labelsAndValues.length; i += 2)
+      {
+         data.addFieldWithValue("field" + (i / 2), QFieldType.STRING, labelsAndValues[i + 1]).setLabel(labelsAndValues[i]);
+      }
+      return (new RenderWidgetOutput(data));
+   }
+
+
+
+   /*******************************************************************************
+    ** A statistics widget stating why it has nothing to show.
+    *******************************************************************************/
+   static RenderWidgetOutput emptyStatistics(String header, String subheader)
+   {
+      return (new RenderWidgetOutput(new MultiStatisticsData().withStatisticsGroupData(List.of(
+         new MultiStatisticsData.StatisticsGroupData().withHeader(header).withSubheader(subheader).withStatisticList(List.of())))));
+   }
+
+
+
+   /*******************************************************************************
     ** A record link.
     *******************************************************************************/
    static String recordHref(String table, Object id)
@@ -147,6 +222,16 @@ public final class WebPerfWidgets
    static String noKeyNote(WebPerfRuntime runtime)
    {
       return (runtime.labRunner() == null ? Html.muted("No Google API key is configured, so lab tests are off. Queued runs wait until one is.") : "");
+   }
+
+
+
+   /*******************************************************************************
+    ** The note shown when lab tests cannot run, as plain text (empty when they can).
+    *******************************************************************************/
+   static String noKeyText(WebPerfRuntime runtime)
+   {
+      return (runtime.labRunner() == null ? "No Google API key is configured, so lab tests are off. Queued runs wait until one is." : "");
    }
 
 
@@ -185,13 +270,13 @@ public final class WebPerfWidgets
             List<Map<String, Object>> latest = new WebPerfQueries(runtime.store()).latestRuns();
             if(latest.isEmpty())
             {
-               return (html(Html.muted("No page has been tested yet. Use “Sync pages from sitemap”, then “Run site audit”, on Tested Pages.")
-                  + noKeyNote(runtime)));
+               return (emptyStatistics("No page has been tested yet",
+                  "Use “Sync pages from sitemap”, then “Run site audit”, on Tested Pages. " + noKeyText(runtime)));
             }
-            boolean       anyKey = latest.stream().anyMatch(r -> "KEY".equals(r.get("tier")));
-            StringBuilder html   = new StringBuilder();
-            Instant       newest = null;
-            String        version = null;
+            boolean                                       anyKey  = latest.stream().anyMatch(r -> "KEY".equals(r.get("tier")));
+            List<MultiStatisticsData.StatisticsGroupData> groups  = new ArrayList<>();
+            Instant                                       newest  = null;
+            String                                        version = null;
             for(String strategy : runtime.getConfig().getStrategies())
             {
                List<Map<String, Object>> runs = latest.stream().filter(r -> strategy.equals(r.get("strategy")) && (!anyKey || "KEY".equals(r.get("tier")))).toList();
@@ -199,15 +284,18 @@ public final class WebPerfWidgets
                {
                   continue;
                }
-               List<Html.Tile> tiles = new ArrayList<>();
+               List<MultiStatisticsData.StatisticsGroupData.Statistic> statistics = new ArrayList<>();
                for(String[] category : new String[][] { { "Performance", "score_performance" }, { "Accessibility", "score_accessibility" },
                   { "Best Practices", "score_best_practices" }, { "SEO", "score_seo" } })
                {
-                  tiles.add(new Html.Tile(category[0], Html.score(median(runs.stream().map(r -> WebPerfStore.asInt(r.get(category[1]))).toList())), null));
+                  statistics.add(new MultiStatisticsData.StatisticsGroupData.Statistic(category[0],
+                     median(runs.stream().map(r -> WebPerfStore.asInt(r.get(category[1]))).toList()), null));
                }
-               html.append("<div style=\"margin:4px 0 6px;font-weight:600\">").append(Html.escape(strategy.charAt(0) + strategy.substring(1).toLowerCase(Locale.ROOT)))
-                  .append(" <span style=\"").append(Html.MUTED).append(";font-weight:400;font-size:13px\">median of ").append(runs.size())
-                  .append(anyKey ? " key page" : " page").append(runs.size() == 1 ? "" : "s").append("</span></div>").append(Html.tiles(tiles));
+               groups.add(new MultiStatisticsData.StatisticsGroupData()
+                  .withIcon("MOBILE".equals(strategy) ? "smartphone" : "desktop_windows")
+                  .withHeader(strategy.charAt(0) + strategy.substring(1).toLowerCase(Locale.ROOT))
+                  .withSubheader("Median of " + runs.size() + (anyKey ? " key page" : " page") + (runs.size() == 1 ? "" : "s"))
+                  .withStatisticList(statistics));
                for(Map<String, Object> run : runs)
                {
                   Instant completed = (Instant) run.get("completed_at");
@@ -218,9 +306,13 @@ public final class WebPerfWidgets
                   }
                }
             }
-            html.append(Html.muted("Lab data (Lighthouse " + (version == null ? "?" : version) + ", latest test " + Html.ago(newest, Instant.now())
-               + "). Lab scores vary from run to run; trends and regressions use medians."));
-            return (html(html + noKeyNote(runtime)));
+            ////////////////////////////////////////////////////////////////////////////////////
+            // the card title is the widget label, so the source note is a group of its own //
+            ////////////////////////////////////////////////////////////////////////////////////
+            groups.add(0, new MultiStatisticsData.StatisticsGroupData().withIcon("science").withHeader("Lab data (Lighthouse " + (version == null ? "?" : version) + ")")
+               .withSubheader(("Latest test " + Html.ago(newest, Instant.now()) + ". Lab scores vary from run to run; trends and regressions use medians. " + noKeyText(runtime)).trim())
+               .withStatisticList(List.of()));
+            return (new RenderWidgetOutput(new MultiStatisticsData().withStatisticsGroupData(groups)));
          }
          catch(SQLException e)
          {
@@ -314,20 +406,18 @@ public final class WebPerfWidgets
          {
             WebPerfQueries            queries = new WebPerfQueries(runtime.store());
             List<Map<String, Object>> rows    = queries.latestRuns().stream().filter(r -> strategy.equals(r.get("strategy"))).limit(10).toList();
-            if(rows.isEmpty())
-            {
-               return (html(Html.muted("No page has been tested on " + strategy.toLowerCase(Locale.ROOT) + " yet.")));
-            }
-            List<List<String>> cells = new ArrayList<>();
+            List<Map<String, Object>> cells = new ArrayList<>();
             for(Map<String, Object> row : rows)
             {
                List<Map<String, Object>> findings = queries.findingsOf(WebPerfStore.asLong(row.get("id")), 1);
-               cells.add(List.of(pageCell(config, row), Html.score(WebPerfStore.asInt(row.get("score_performance"))),
-                  Html.escape(Html.millis(WebPerfStore.asInt(row.get("lcp_ms")))),
-                  findings.isEmpty() ? "<span style=\"" + Html.MUTED + "\">none</span>" : Html.escape(findings.get(0).get("title"))));
+               cells.add(tableRow("page", pageCell(config, row), "performance", WebPerfStore.asInt(row.get("score_performance")),
+                  "lcp", Html.millis(WebPerfStore.asInt(row.get("lcp_ms"))), "finding", findings.isEmpty() ? "None" : String.valueOf(findings.get(0).get("title"))));
             }
-            return (html(Html.table(List.of("Page", "Performance (" + strategy.toLowerCase(Locale.ROOT) + ")", "LCP (lab)", "Top finding"), cells)
-               + Html.muted("Latest lab run of each page. ") + Html.link("/app/" + config.applyPrefix(WebPerfSchema.TARGET), "All tested pages")));
+            return (new RenderWidgetOutput(table(
+               List.of(column("html", "Page", "page"), column("default", "Performance (" + strategy.toLowerCase(Locale.ROOT) + ")", "performance"),
+                  column("default", "LCP (lab)", "lcp"), column("default", "Top finding", "finding")),
+               cells, "No page has been tested on " + strategy.toLowerCase(Locale.ROOT) + " yet.", "All tested pages",
+               "/app/" + config.applyPrefix(WebPerfSchema.TARGET))));
          }
          catch(SQLException e)
          {
@@ -354,20 +444,17 @@ public final class WebPerfWidgets
          try
          {
             List<Map<String, Object>> rows = new WebPerfQueries(runtime.store()).topOpportunities(10);
-            if(rows.isEmpty())
-            {
-               return (html(Html.muted("No findings: either nothing has been tested yet, or every audit passed in the latest runs.")));
-            }
-            String             findings = runtime.getConfig().applyPrefix(WebPerfSchema.LAB_FINDING);
-            List<List<String>> cells    = new ArrayList<>();
+            String                    findings = runtime.getConfig().applyPrefix(WebPerfSchema.LAB_FINDING);
+            List<Map<String, Object>> cells    = new ArrayList<>();
             for(Map<String, Object> row : rows)
             {
                long savings = WebPerfStore.asLong(row.get("savings_ms")) == null ? 0 : WebPerfStore.asLong(row.get("savings_ms"));
-               cells.add(List.of(Html.escape(row.get("title")) + "<div style=\"" + Html.MUTED + ";font-size:12px\">" + Html.escape(row.get("audit_id")) + "</div>",
-                  Html.escape(row.get("pages")), savings > 0 ? Html.escape(Html.millis((int) savings)) : "<span style=\"" + Html.MUTED + "\">&ndash;</span>"));
+               cells.add(tableRow("finding", row.get("title") + " (" + row.get("audit_id") + ")", "pages", row.get("pages") == null ? null : String.valueOf(row.get("pages")),
+                  "savings", savings > 0 ? Html.millis((int) savings) : "None"));
             }
-            return (html(Html.table(List.of("Finding", "Pages", "Est. savings (total)"), cells)
-               + Html.muted("From the latest lab run of each page and strategy. ") + Html.link("/app/" + findings, "All findings")));
+            return (new RenderWidgetOutput(table(
+               List.of(column("default", "Finding", "finding"), column("default", "Pages", "pages"), column("default", "Est. savings (total)", "savings")),
+               cells, "No findings: either nothing has been tested yet, or every audit passed in the latest runs.", "All findings", "/app/" + findings)));
          }
          catch(SQLException e)
          {
@@ -396,27 +483,23 @@ public final class WebPerfWidgets
             WebPerfQueries            queries = new WebPerfQueries(runtime.store());
             List<Map<String, Object>> rows    = queries.recentRuns(5);
             String                    runs    = config.applyPrefix(WebPerfSchema.LAB_RUN);
-            if(rows.isEmpty())
-            {
-               return (html(Html.muted("No runs yet.") + noKeyNote(runtime)));
-            }
-            Instant            now   = Instant.now();
-            List<List<String>> cells = new ArrayList<>();
+            Instant                   now   = Instant.now();
+            List<Map<String, Object>> cells = new ArrayList<>();
             for(Map<String, Object> row : rows)
             {
                String status = (String) row.get("status");
                String scores = "SUCCEEDED".equals(status)
-                  ? Html.score(WebPerfStore.asInt(row.get("score_performance"))) + " <span style=\"" + Html.MUTED + ";font-size:12px;white-space:nowrap\">A11y "
-                     + Html.escape(row.get("score_accessibility")) + " · BP " + Html.escape(row.get("score_best_practices")) + " · SEO "
-                     + Html.escape(row.get("score_seo")) + "</span>"
-                  : "<span style=\"" + Html.MUTED + "\">" + Html.escape(row.get("error_message") == null ? "" : row.get("error_message")) + "</span>";
+                  ? row.get("score_performance") + " (A11y " + row.get("score_accessibility") + " · BP " + row.get("score_best_practices") + " · SEO "
+                     + row.get("score_seo") + ")"
+                  : (row.get("error_message") == null ? "" : String.valueOf(row.get("error_message")));
                Instant when = row.get("completed_at") != null ? (Instant) row.get("completed_at") : (Instant) row.get("queued_at");
-               cells.add(List.of(pageCell(config, row) + "<div style=\"" + Html.MUTED + ";font-size:12px\">" + Html.escape(row.get("strategy")) + "</div>",
-                  Html.link(recordHref(runs, row.get("id")), status), scores, Html.escape(Html.ago(when, now))));
+               cells.add(tableRow("page", pageCell(config, row) + " " + Html.escape("(" + row.get("strategy") + ")"),
+                  "status", Html.link(recordHref(runs, row.get("id")), status), "scores", scores, "when", Html.ago(when, now)));
             }
             int queued = queries.queuedCount();
-            return (html(Html.table(List.of("Page", "Status", "Scores", "When"), cells)
-               + Html.muted(queued + " run" + (queued == 1 ? "" : "s") + " waiting or running. ") + Html.link("/app/" + runs, "All lab runs") + noKeyNote(runtime)));
+            return (new RenderWidgetOutput(table(
+               List.of(column("html", "Page", "page"), column("html", "Status", "status"), column("default", "Scores", "scores"), column("default", "When", "when")),
+               cells, ("No runs yet. " + noKeyText(runtime)).trim(), "All lab runs (" + queued + " waiting or running)", "/app/" + runs)));
          }
          catch(SQLException e)
          {
@@ -495,25 +578,25 @@ public final class WebPerfWidgets
             Instant                   now    = Instant.now();
             if(rows.isEmpty())
             {
-               return (html(Html.muted(runtime.cruxClient() == null
+               return (fieldValues("Status", runtime.cruxClient() == null
                   ? "Google field data (CrUX): not checked. No Google API key is configured."
-                  : "Google field data (CrUX): not checked yet. It is checked daily, or use “Refresh Google field data”.")));
+                  : "Google field data (CrUX): not checked yet. It is checked daily, or use “Refresh Google field data”."));
             }
             Map<String, Object> all = rows.stream().filter(r -> "ALL".equals(r.get("form_factor"))).findFirst().orElse(rows.get(0));
             if("NO_DATA".equals(all.get("status")))
             {
-               return (html("<div style=\"font-weight:600\">Google field data (CrUX): not available</div>" + Html.muted(
-                  "Google publishes field data only for pages and sites with enough Chrome traffic; it has none for " + origin + ". Last checked "
-                     + Html.ago((Instant) all.get("last_checked_at"), now) + ". Lab results above are Lighthouse runs; real-user figures come from this site's own "
-                     + "measurements.")));
+               return (fieldValues("Google field data (CrUX)", "Not available",
+                  "Why", "Google publishes field data only for pages and sites with enough Chrome traffic; it has none for " + origin + ".",
+                  "Last checked", Html.ago((Instant) all.get("last_checked_at"), now),
+                  "Note", "Lab results above are Lighthouse runs; real-user figures come from this site's own measurements."));
             }
-            List<Html.Tile> tiles = List.of(
-               new Html.Tile("LCP p75", Html.escape(Html.millis(WebPerfStore.asInt(all.get("p75_lcp_ms")))), "good ≤ 2.5 s"),
-               new Html.Tile("INP p75", Html.escape(Html.millis(WebPerfStore.asInt(all.get("p75_inp_ms")))), "good ≤ 200 ms"),
-               new Html.Tile("CLS p75", Html.escape(all.get("p75_cls") == null ? "–" : all.get("p75_cls")), "good ≤ 0.1"),
-               new Html.Tile("TTFB p75", Html.escape(Html.millis(WebPerfStore.asInt(all.get("p75_ttfb_ms")))), "good ≤ 0.8 s"));
-            return (html(Html.tiles(tiles) + Html.muted("Google field data (CrUX) for " + origin + ", all devices, 28 days to " + all.get("period_end")
-               + ". Last checked " + Html.ago((Instant) all.get("last_checked_at"), now) + ".")));
+            return (fieldValues(
+               "LCP p75 (good ≤ 2.5 s)", Html.millis(WebPerfStore.asInt(all.get("p75_lcp_ms"))),
+               "INP p75 (good ≤ 200 ms)", Html.millis(WebPerfStore.asInt(all.get("p75_inp_ms"))),
+               "CLS p75 (good ≤ 0.1)", all.get("p75_cls") == null ? "–" : String.valueOf(all.get("p75_cls")),
+               "TTFB p75 (good ≤ 0.8 s)", Html.millis(WebPerfStore.asInt(all.get("p75_ttfb_ms"))),
+               "Source", "Google field data (CrUX) for " + origin + ", all devices, 28 days to " + all.get("period_end"),
+               "Last checked", Html.ago((Instant) all.get("last_checked_at"), now)));
          }
          catch(SQLException e)
          {
