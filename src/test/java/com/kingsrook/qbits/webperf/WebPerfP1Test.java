@@ -50,12 +50,17 @@ import com.kingsrook.qqq.backend.core.model.actions.processes.RunProcessInput;
 import com.kingsrook.qqq.backend.core.model.actions.processes.RunProcessOutput;
 import com.kingsrook.qqq.backend.core.model.actions.widgets.RenderWidgetInput;
 import com.kingsrook.qqq.backend.core.model.dashboard.widgets.ChartData;
+import com.kingsrook.qqq.backend.core.model.dashboard.widgets.FieldValueListData;
+import com.kingsrook.qqq.backend.core.model.dashboard.widgets.MultiStatisticsData;
+import com.kingsrook.qqq.backend.core.model.dashboard.widgets.QWidgetData;
 import com.kingsrook.qqq.backend.core.model.dashboard.widgets.RawHTML;
+import com.kingsrook.qqq.backend.core.model.dashboard.widgets.TableData;
 import com.kingsrook.qqq.backend.core.model.metadata.QInstance;
 import com.kingsrook.qqq.backend.core.model.metadata.fields.QFieldMetaData;
 import com.kingsrook.qqq.backend.core.model.metadata.fields.QFieldType;
 import com.kingsrook.qqq.backend.core.model.metadata.tables.QTableMetaData;
 import com.kingsrook.qqq.backend.core.processes.implementations.etl.streamedwithfrontend.StreamedETLWithFrontendProcess;
+import com.kingsrook.qqq.backend.core.utils.JsonUtils;
 import com.kingsrook.qqq.backend.module.rdbms.jdbc.ConnectionManager;
 import com.kingsrook.qqq.backend.module.rdbms.model.metadata.RDBMSBackendMetaData;
 import com.kingsrook.qqq.backend.module.rdbms.model.metadata.RDBMSTableBackendDetails;
@@ -569,11 +574,16 @@ class WebPerfP1Test
       google.respond(new FixtureServer.Response(404, "{}"));
       service.refreshFieldData(Map.of("ORIGIN", List.of(service.origin())), Instant.now());
 
-      assertThat(html(WebPerfWidgets.SITE_SCORES, Map.of())).contains("Performance").contains("<b>81</b>").contains("Lighthouse 13.5.0").contains("key page");
+      assertThat(html(WebPerfWidgets.SITE_SCORES, Map.of())).contains("Performance").contains("81").contains("Lighthouse 13.5.0").contains("key page");
+      assertThat(data(WebPerfWidgets.SITE_SCORES, Map.of())).as("site scores are typed statistics").isInstanceOf(MultiStatisticsData.class);
+      assertThat(data(WebPerfWidgets.SLOWEST_PAGES, Map.of())).as("slowest pages is a typed table").isInstanceOf(TableData.class);
+      assertThat(data(WebPerfWidgets.OPPORTUNITIES, Map.of())).as("opportunities is a typed table").isInstanceOf(TableData.class);
+      assertThat(data(WebPerfWidgets.RECENT_RUNS, Map.of())).as("recent runs is a typed table").isInstanceOf(TableData.class);
+      assertThat(data(WebPerfWidgets.FIELD_STATUS, Map.of())).as("field data is a typed value list").isInstanceOf(FieldValueListData.class);
       assertThat(html(WebPerfWidgets.SLOWEST_PAGES, Map.of())).contains("/about").contains("2.27 s");
       assertThat(html(WebPerfWidgets.OPPORTUNITIES, Map.of())).contains("unused-javascript");
-      assertThat(html(WebPerfWidgets.RECENT_RUNS, Map.of())).contains("SUCCEEDED").contains("0 runs waiting");
-      assertThat(html(WebPerfWidgets.FIELD_STATUS, Map.of())).contains("not available").contains("enough Chrome traffic");
+      assertThat(html(WebPerfWidgets.RECENT_RUNS, Map.of())).contains("SUCCEEDED").contains("0 waiting or running");
+      assertThat(html(WebPerfWidgets.FIELD_STATUS, Map.of())).containsIgnoringCase("not available").contains("enough Chrome traffic");
       assertThat(html(WebPerfWidgets.RECORD_PANEL, Map.of("tableName", "page", "id", "1"))).contains("What to fix").contains("<b>81</b>")
          .doesNotContain("<script");
 
@@ -644,12 +654,33 @@ class WebPerfP1Test
 
 
    /*******************************************************************************
-    ** Render an HTML widget.
+    ** Render a widget as text: an HTML widget's markup, or the JSON of a typed
+    ** (statistics, table or field value list) widget's data.
     *******************************************************************************/
    private String html(String widget, Map<String, String> params) throws Exception
    {
+      return (text(data(widget, params)));
+   }
+
+
+
+   /*******************************************************************************
+    ** Render a widget.
+    *******************************************************************************/
+   private QWidgetData data(String widget, Map<String, String> params) throws Exception
+   {
       RenderWidgetInput input = new RenderWidgetInput().withWidgetMetaData(qInstance.getWidget(config.qualify(widget)));
       input.setQueryParams(new HashMap<>(params));
-      return (((RawHTML) new RenderWidgetAction().execute(input).getWidgetData()).getHtml());
+      return (new RenderWidgetAction().execute(input).getWidgetData());
+   }
+
+
+
+   /*******************************************************************************
+    ** The text of a widget's data.
+    *******************************************************************************/
+   private static String text(QWidgetData data)
+   {
+      return (data instanceof RawHTML rawHtml ? rawHtml.getHtml() : JsonUtils.toJson(data));
    }
 }

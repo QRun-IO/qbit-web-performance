@@ -132,13 +132,13 @@ public final class WebPerfMetaData
       }
       addWidget(qInstance, WebPerfWidgets.NOT_CONFIGURED, "Page Speed Setup", WidgetType.HTML, WebPerfWidgets.NotConfigured.class);
       qInstance.getWidget(config.qualify(WebPerfWidgets.NOT_CONFIGURED)).setIsCard(false);
-      addAdminWidget(qInstance, WebPerfWidgets.SETUP, "Page Speed Setup (Admin)", WebPerfWidgets.Setup.class);
-      addWidget(qInstance, WebPerfWidgets.SITE_SCORES, "Site Scores", WidgetType.HTML, WebPerfWidgets.SiteScores.class);
+      addAdminWidget(qInstance, WebPerfWidgets.SETUP, "Page Speed Setup (Admin)", WidgetType.HTML, WebPerfWidgets.Setup.class);
+      addWidget(qInstance, WebPerfWidgets.SITE_SCORES, "Site Scores", WidgetType.MULTI_STATISTICS, WebPerfWidgets.SiteScores.class);
       addWidget(qInstance, WebPerfWidgets.TREND, "Performance Trend", WidgetType.LINE_CHART, WebPerfWidgets.Trend.class);
-      addWidget(qInstance, WebPerfWidgets.SLOWEST_PAGES, "Slowest Pages", WidgetType.HTML, WebPerfWidgets.SlowestPages.class);
-      addWidget(qInstance, WebPerfWidgets.OPPORTUNITIES, "Top Opportunities", WidgetType.HTML, WebPerfWidgets.TopOpportunities.class);
-      addWidget(qInstance, WebPerfWidgets.FIELD_STATUS, "Google Field Data", WidgetType.HTML, WebPerfWidgets.FieldDataStatus.class);
-      addAdminWidget(qInstance, WebPerfWidgets.RECENT_RUNS, "Recent Runs", WebPerfWidgets.RecentRuns.class);
+      addWidget(qInstance, WebPerfWidgets.SLOWEST_PAGES, "Slowest Pages", WidgetType.TABLE, WebPerfWidgets.SlowestPages.class);
+      addWidget(qInstance, WebPerfWidgets.OPPORTUNITIES, "Top Opportunities", WidgetType.TABLE, WebPerfWidgets.TopOpportunities.class);
+      addWidget(qInstance, WebPerfWidgets.FIELD_STATUS, "Google Field Data", WidgetType.FIELD_VALUE_LIST, WebPerfWidgets.FieldDataStatus.class);
+      addAdminWidget(qInstance, WebPerfWidgets.RECENT_RUNS, "Recent Runs", WidgetType.TABLE, WebPerfWidgets.RecentRuns.class);
       addWidget(qInstance, WebPerfWidgets.RECORD_PANEL, "Performance", WidgetType.HTML, WebPerfWidgets.RecordPanel.class);
 
       List<String> panelTables = new ArrayList<>(config.getContentTables());
@@ -265,9 +265,9 @@ public final class WebPerfMetaData
     ** A system widget for a host's Admin area (WebPerfWidgets.ADMIN): gated to
     ** "<base>.admin.hasAccess" and HIDDEN, never a locked shell, when denied.
     *******************************************************************************/
-   private void addAdminWidget(QInstance qInstance, String name, String label, Class<? extends AbstractWidgetRenderer> renderer)
+   private void addAdminWidget(QInstance qInstance, String name, String label, WidgetType type, Class<? extends AbstractWidgetRenderer> renderer)
    {
-      addWidget(qInstance, name, label, WidgetType.HTML, renderer);
+      addWidget(qInstance, name, label, type, renderer);
       qInstance.getWidget(config.qualify(name)).setPermissionRules(new QPermissionRules().withLevel(PermissionLevel.HAS_ACCESS_PERMISSION)
          .withPermissionBaseName(config.getPermissionBaseName() + ".admin")
          .withDenyBehavior(DenyBehavior.HIDDEN));
@@ -276,18 +276,15 @@ public final class WebPerfMetaData
 
 
    /*******************************************************************************
-    ** The Performance app: its one home (the widgets) and the data tables.
-    ** No process is in its nav.
+    ** The Performance app: its one home (the widgets), the tables a person
+    ** starts from, and a Settings section (budgets). Child tables (findings,
+    ** lighthouse reports, before and after comparisons) are reached from their
+    ** parent record as child lists, not from the nav. No process is in its nav.
     **
     ** @return the app
     *******************************************************************************/
    QAppMetaData app()
    {
-      List<String> tables = new ArrayList<>();
-      for(String base : WebPerfSchema.TABLES)
-      {
-         tables.add(config.applyPrefix(base));
-      }
       return (new QAppMetaData()
          .withName(config.getAppName())
          .withLabel(config.getAppLabel())
@@ -298,7 +295,27 @@ public final class WebPerfMetaData
             .withName("data")
             .withLabel("Data")
             .withIcon(new QIcon("table_rows"))
-            .withTables(tables)));
+            .withTables(prefixed(WebPerfSchema.NAV_TABLES)))
+         .withSection(new QAppSection()
+            .withName("settings")
+            .withLabel("Settings")
+            .withIcon(new QIcon("settings"))
+            .withTables(prefixed(WebPerfSchema.NAV_SETTINGS_TABLES))));
+   }
+
+
+
+   /*******************************************************************************
+    ** Table names for base names.
+    *******************************************************************************/
+   private List<String> prefixed(List<String> bases)
+   {
+      List<String> tables = new ArrayList<>();
+      for(String base : bases)
+      {
+         tables.add(config.applyPrefix(base));
+      }
+      return (tables);
    }
 
 
