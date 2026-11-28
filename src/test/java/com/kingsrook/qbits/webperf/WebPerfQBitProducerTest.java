@@ -92,7 +92,15 @@ class WebPerfQBitProducerTest
 
       QAppMetaData app = qInstance.getApp(WebPerfQBitConfig.DEFAULT_APP_NAME);
       assertEquals("Performance", app.getLabel());
-      assertThat(app.getSections()).flatExtracting(QAppSection::getTables).hasSize(WebPerfSchema.TABLES.size());
+      assertThat(app.getSections()).flatExtracting(QAppSection::getTables)
+         .as("the nav lists the tables a person starts from and Budgets under Settings; child tables are reached as child lists")
+         .containsExactlyInAnyOrderElementsOf(java.util.stream.Stream.concat(WebPerfSchema.NAV_TABLES.stream(), WebPerfSchema.NAV_SETTINGS_TABLES.stream())
+            .map(base -> "web_performance_" + base).toList())
+         .doesNotContain(WebPerfSchema.CHILD_TABLES.stream().map(base -> "web_performance_" + base).toArray(String[]::new));
+      assertThat(app.getSections().stream().filter(section -> "settings".equals(section.getName())).findFirst().orElseThrow().getTables())
+         .containsExactly("web_performance_" + WebPerfSchema.BUDGET);
+      assertThat(WebPerfSchema.TABLES).containsExactlyInAnyOrderElementsOf(java.util.stream.Stream.of(WebPerfSchema.NAV_TABLES, WebPerfSchema.NAV_SETTINGS_TABLES,
+         WebPerfSchema.CHILD_TABLES).flatMap(List::stream).toList());
       for(QAppSection section : app.getSections())
       {
          assertThat(section.getProcesses() == null ? List.of() : section.getProcesses()).as("no process in the nav").isEmpty();
