@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -28,6 +33,7 @@ import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -221,9 +227,24 @@ class WebPerfP1Test
 
 
 
+   /*******************************************************************************
+    ** Return the store used by the web performance service under test.
+    *******************************************************************************/
    private WebPerfStore store()
    {
       return (service().getStore());
+   }
+
+
+
+   /*******************************************************************************
+    ** Queue runs at a time the database can represent exactly. A fractional
+    ** microsecond can round up past the next worker poll on a coarse clock.
+    *******************************************************************************/
+   private WebPerfService.QueuePlan enqueueDueRuns(WebPerfService service) throws Exception
+   {
+      Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+      return (service.enqueue(service.requestsFor(service.enabledTargets(false), "MANUAL", "test", now), now));
    }
 
 
@@ -264,7 +285,7 @@ class WebPerfP1Test
       config.withMaxRunsPerDay(3);
       WebPerfService service = service();
       service.applySync(service.planSync(sitemap), Instant.now());
-      WebPerfService.QueuePlan plan = service.enqueue(service.requestsFor(service.enabledTargets(false), "MANUAL", "test", Instant.now()), Instant.now());
+      WebPerfService.QueuePlan plan = enqueueDueRuns(service);
       assertEquals(3, plan.queue().size());
       assertEquals(3, plan.overQuota().size());
       assertEquals(3, store().query("SELECT id FROM {lab_run} WHERE status = 'QUEUED'").size());
@@ -390,7 +411,7 @@ class WebPerfP1Test
          WebPerfRuntime.of(qInstance, "web_performance_").allowReportPruneNow();
          WebPerfService service = service();
          service.applySync(service.planSync(List.of(SITE + "/")), Instant.now());
-         service.enqueue(service.requestsFor(service.enabledTargets(false), "MANUAL", "test", Instant.now()), Instant.now());
+         enqueueDueRuns(service);
          assertEquals(2, service.runDue(Instant.now()));
 
          assertEquals(2, store().query("SELECT id FROM {lab_run} WHERE status = 'SUCCEEDED'").size(), "runs are untouched by pruning");
@@ -416,7 +437,7 @@ class WebPerfP1Test
       google.respond(new FixtureServer.Response(200, FixtureServer.fixture("psi-kof22-home-mobile.json")));
       WebPerfService service = service();
       service.applySync(service.planSync(List.of(SITE + "/")), Instant.now());
-      service.enqueue(service.requestsFor(service.enabledTargets(false), "MANUAL", "test", Instant.now()), Instant.now());
+      enqueueDueRuns(service);
 
       assertEquals(2, service.runDue(Instant.now()));
       List<Map<String, Object>> runs = store().query("SELECT id, status, score_performance, score_seo, lcp_ms, lighthouse_version, attempts FROM {lab_run} ORDER BY id");
@@ -454,7 +475,7 @@ class WebPerfP1Test
       config.withStrategies(List.of("MOBILE"));
       WebPerfService service = service();
       service.applySync(service.planSync(List.of(SITE + "/")), Instant.now());
-      service.enqueue(service.requestsFor(service.enabledTargets(false), "MANUAL", "test", Instant.now()), Instant.now());
+      enqueueDueRuns(service);
 
       google.respond(new FixtureServer.Response(500, "{\"error\":{\"message\":\"Backend error\"}}"));
       for(int attempt = 1; attempt <= WebPerfService.MAX_ATTEMPTS; attempt++)
@@ -467,23 +488,27 @@ class WebPerfP1Test
       assertEquals("HTTP 500: Backend error", run.get("error_message"));
 
       store().update("DELETE FROM {lab_run}");
-      service.enqueue(service.requestsFor(service.enabledTargets(false), "MANUAL", "test", Instant.now()), Instant.now());
+      enqueueDueRuns(service);
       google.respond(new FixtureServer.Response(500, "{}"));
-      service.runDue(Instant.now());
-      Map<String, Object> waiting = store().query("SELECT status, attempts, not_before FROM {lab_run}").get(0);
+      Instant firstAttempt = Instant.now();
+      assertEquals(1, service.runDue(firstAttempt), "claim the run before checking its retry");
+      Map<String, Object> waiting = store().query("SELECT status, attempts, modify_date, not_before FROM {lab_run}").get(0);
       assertEquals("QUEUED", waiting.get("status"));
-      assertTrue(((Instant) waiting.get("not_before")).isAfter(Instant.now()), "backed off");
-      assertEquals(0, service.runDue(Instant.now()), "not due yet");
+      assertEquals(1, WebPerfStore.asInt(waiting.get("attempts")));
+      Instant retryAt = (Instant) waiting.get("not_before");
+      assertEquals(((Instant) waiting.get("modify_date")).plus(Duration.ofMinutes(1)), retryAt);
+      assertTrue(retryAt.isAfter(firstAttempt), "backed off");
+      assertEquals(0, service.runDue(retryAt.minusMillis(1)), "not due yet");
 
       store().update("DELETE FROM {lab_run}");
-      service.enqueue(service.requestsFor(service.enabledTargets(false), "MANUAL", "test", Instant.now()), Instant.now());
+      enqueueDueRuns(service);
       google.respond(new FixtureServer.Response(400, "{\"error\":{\"message\":\"Invalid URL\"}}"));
-      service.runDue(Instant.now());
+      assertEquals(1, service.runDue(Instant.now()), "claim the client error run");
       assertEquals("HTTP 400: Invalid URL", store().query("SELECT error_message FROM {lab_run}").get(0).get("error_message"));
 
       config.withLabRunner(null);
       store().update("DELETE FROM {lab_run}");
-      service.enqueue(service.requestsFor(service.enabledTargets(false), "MANUAL", "test", Instant.now()), Instant.now());
+      enqueueDueRuns(service);
       assertEquals(0, WebPerfRuntime.of(qInstance, "web_performance_").service().runDue(Instant.now()), "no key: runs wait");
       assertEquals("QUEUED", store().query("SELECT status FROM {lab_run}").get(0).get("status"));
    }
@@ -566,7 +591,7 @@ class WebPerfP1Test
       google.respond(new FixtureServer.Response(200, FixtureServer.fixture("psi-kof22-home-mobile.json")));
       WebPerfService service = service();
       service.applySync(service.planSync(sitemap), Instant.now());
-      service.enqueue(service.requestsFor(service.enabledTargets(false), "MANUAL", "test", Instant.now()), Instant.now());
+      enqueueDueRuns(service);
       while(service.runDue(Instant.now()) > 0)
       {
          // run everything
