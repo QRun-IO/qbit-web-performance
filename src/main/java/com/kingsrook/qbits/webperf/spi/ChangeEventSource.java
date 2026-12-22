@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -29,7 +34,7 @@ import java.util.List;
 /*******************************************************************************
  ** Reports changes that may move performance and are owned by another QBit,
  ** e.g. CDN hostname stage changes from qbit-cdn (design §6.5). They become
- ** webperf_change_event rows, drawn as markers on trends.
+ ** web_performance_change_event rows, drawn as markers on trends.
  *******************************************************************************/
 public interface ChangeEventSource extends Serializable
 {

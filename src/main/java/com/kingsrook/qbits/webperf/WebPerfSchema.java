@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -26,7 +31,7 @@ import java.util.List;
 
 /*******************************************************************************
  ** The QBit's table base names (design §4.2). The SQL and QQQ table name is
- ** the configured prefix plus the base name, e.g. "webperf_target".
+ ** the configured prefix plus the base name, e.g. "web_performance_target".
  *******************************************************************************/
 public final class WebPerfSchema
 {
@@ -44,11 +49,20 @@ public final class WebPerfSchema
    public static final List<String> TABLES = List.of(TARGET, LAB_RUN, LAB_FINDING, REGRESSION, BUDGET, CHANGE_EVENT, COMPARISON,
       FIELD_SNAPSHOT, LAB_REPORT);
 
+   /** The tables in the app nav: the ones a person starts from. */
+   public static final List<String> NAV_TABLES = List.of(TARGET, LAB_RUN, REGRESSION, CHANGE_EVENT, FIELD_SNAPSHOT);
+
+   /** The tables in the nav's Settings section. */
+   public static final List<String> NAV_SETTINGS_TABLES = List.of(BUDGET);
+
+   /** Child tables (findings and reports of a lab run, comparisons of a change): reached as child lists, not from the nav. */
+   public static final List<String> CHILD_TABLES = List.of(LAB_FINDING, LAB_REPORT, COMPARISON);
+
    /** Classpath location of the host-included Liquibase changelog. */
-   public static final String CHANGELOG = "db/liquibase/qbit-web-performance/webperf.changelog.sql";
+   public static final String CHANGELOG = "db/liquibase/qbit-web-performance/web_performance.changelog.sql";
 
    /** The changelog property holding the table prefix (must equal the config's prefix). */
-   public static final String CHANGELOG_PREFIX_PROPERTY = "webperf.tablePrefix";
+   public static final String CHANGELOG_PREFIX_PROPERTY = "web_performance.tablePrefix";
 
 
 

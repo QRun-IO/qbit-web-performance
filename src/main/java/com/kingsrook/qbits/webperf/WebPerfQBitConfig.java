@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -28,6 +33,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import com.kingsrook.qbits.webperf.field.CruxClient;
 import com.kingsrook.qbits.webperf.spi.ChangeEventSource;
 import com.kingsrook.qbits.webperf.spi.ContentResolver;
 import com.kingsrook.qbits.webperf.spi.DeployProbe;
@@ -54,11 +60,11 @@ public class WebPerfQBitConfig implements QBitConfig
 {
    private static final long serialVersionUID = 1L;
 
-   public static final String DEFAULT_TABLE_PREFIX     = "webperf_";
-   public static final String DEFAULT_NAME_PREFIX      = "webperf";
+   public static final String DEFAULT_TABLE_PREFIX     = "web_performance_";
+   public static final String DEFAULT_NAME_PREFIX      = "webPerformance";
    public static final String DEFAULT_APP_NAME         = "webPerformance";
    public static final String DEFAULT_APP_LABEL        = "Performance";
-   public static final String DEFAULT_PERMISSION_BASE  = "webperf";
+   public static final String DEFAULT_PERMISSION_BASE  = "web_performance";
    public static final int    DEFAULT_MAX_RUNS_PER_DAY = 500;
 
    /** Google's documented PSI quota: 25,000 queries a day. */
@@ -80,9 +86,11 @@ public class WebPerfQBitConfig implements QBitConfig
    private List<String>        strategies           = new ArrayList<>(List.of("MOBILE", "DESKTOP"));
    private List<String>        categories           = new ArrayList<>(List.of("PERFORMANCE", "ACCESSIBILITY", "BEST_PRACTICES", "SEO"));
    private List<String>        contentTables        = new ArrayList<>();
+   private List<String>        keyPaths             = new ArrayList<>(List.of("/"));
    private int                 concurrency          = 2;
    private int                 maxRunsPerDay        = DEFAULT_MAX_RUNS_PER_DAY;
    private int                 minSpacingMillis     = 2000;
+   private int                 cruxSpacingMillis    = 400;
    private int                 publishSettleSeconds = 180;
    private int                 deploySettleSeconds  = 300;
    private int                 reportRetentionDays  = 0;
@@ -92,6 +100,7 @@ public class WebPerfQBitConfig implements QBitConfig
    private transient UrlSource               urlSource;
    private transient ContentResolver         contentResolver;
    private transient LabRunner               labRunner;
+   private transient CruxClient              cruxClient;
    private transient RumSource               rumSource;
    private transient List<DeployProbe>       deployProbes       = new ArrayList<>();
    private transient List<ChangeEventSource> changeEventSources = new ArrayList<>();
@@ -151,6 +160,7 @@ public class WebPerfQBitConfig implements QBitConfig
       assertCondition(reportRetentionDays >= 0, "reportRetentionDays must be 0 (keep forever) or more", errors);
       assertCondition(isZone(timeZone), "timeZone is not a valid zone id: " + timeZone, errors);
 
+      assertCondition(keyPaths != null && keyPaths.stream().allMatch(p -> p != null && p.startsWith("/")), "keyPaths must be paths starting with /", errors);
       for(String table : contentTables)
       {
          assertCondition(qInstance.getTable(table) != null, "content table " + table + " is not defined", errors);
@@ -174,7 +184,7 @@ public class WebPerfQBitConfig implements QBitConfig
     ** A table base name with the prefix.
     **
     ** @param baseName e.g. "target"
-    ** @return e.g. "webperf_target"
+    ** @return e.g. "web_performance_target"
     *******************************************************************************/
    public String applyPrefix(String baseName)
    {
@@ -187,7 +197,7 @@ public class WebPerfQBitConfig implements QBitConfig
     ** A process, widget or app-level name with the name prefix.
     **
     ** @param name e.g. "TestPageSpeed"
-    ** @return e.g. "webperfTestPageSpeed"
+    ** @return e.g. "webPerformanceTestPageSpeed"
     *******************************************************************************/
    public String qualify(String name)
    {
@@ -559,6 +569,49 @@ public class WebPerfQBitConfig implements QBitConfig
 
 
    /*******************************************************************************
+    ** Fluent setter for keyPaths: the pages tested daily and after deploys
+    ** (tier KEY when synced), e.g. "/", "/blog", "/projects".
+    *******************************************************************************/
+   public WebPerfQBitConfig withKeyPaths(List<String> keyPaths)
+   {
+      this.keyPaths = keyPaths == null ? new ArrayList<>() : new ArrayList<>(keyPaths);
+      return (this);
+   }
+
+
+
+   /*******************************************************************************
+    ** Getter for keyPaths.
+    *******************************************************************************/
+   public List<String> getKeyPaths()
+   {
+      return (keyPaths);
+   }
+
+
+
+   /*******************************************************************************
+    ** Fluent setter for cruxClient (defaults to Google's with the API key).
+    *******************************************************************************/
+   public WebPerfQBitConfig withCruxClient(CruxClient cruxClient)
+   {
+      this.cruxClient = cruxClient;
+      return (this);
+   }
+
+
+
+   /*******************************************************************************
+    ** Getter for cruxClient.
+    *******************************************************************************/
+   public CruxClient getCruxClient()
+   {
+      return (cruxClient);
+   }
+
+
+
+   /*******************************************************************************
     ** Fluent setter for concurrency.
     *******************************************************************************/
    public WebPerfQBitConfig withConcurrency(int concurrency)
@@ -617,6 +670,28 @@ public class WebPerfQBitConfig implements QBitConfig
    public int getMinSpacingMillis()
    {
       return (minSpacingMillis);
+   }
+
+
+
+   /*******************************************************************************
+    ** Fluent setter for cruxSpacingMillis: the pause between CrUX queries
+    ** (400 ms keeps them under the API's 150 a minute).
+    *******************************************************************************/
+   public WebPerfQBitConfig withCruxSpacingMillis(int cruxSpacingMillis)
+   {
+      this.cruxSpacingMillis = cruxSpacingMillis;
+      return (this);
+   }
+
+
+
+   /*******************************************************************************
+    ** Getter for cruxSpacingMillis.
+    *******************************************************************************/
+   public int getCruxSpacingMillis()
+   {
+      return (cruxSpacingMillis);
    }
 
 

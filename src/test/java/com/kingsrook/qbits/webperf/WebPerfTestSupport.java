@@ -1,4 +1,9 @@
 /*
+ * Copyright (c) 2021-2025 Kingsrook, LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
  * QQQ - Low-code Application Framework for Engineers.
  * Copyright (C) 2021-2025.  Kingsrook, LLC
  * 651 N Broad St Ste 205 # 6917 | Middletown DE 19709 | United States
@@ -68,9 +73,9 @@ public final class WebPerfTestSupport
          .withName(BACKEND)
          .withVendor("h2")
          .withHostName("mem")
-         .withDatabaseName("webperf_" + UUID.randomUUID().toString().replace("-", ""))
+         .withDatabaseName("web_performance_" + UUID.randomUUID().toString().replace("-", ""))
          .withUsername("sa");
-      backend.setJdbcUrl(ConnectionManager.getJdbcUrl(backend) + ";DATABASE_TO_UPPER=FALSE;DB_CLOSE_DELAY=-1");
+      backend.setJdbcUrl("jdbc:h2:mem:" + backend.getDatabaseName() + ";DATABASE_TO_UPPER=FALSE;DB_CLOSE_DELAY=-1");
 
       QInstance qInstance = new QInstance();
       qInstance.addBackend(backend);
@@ -110,7 +115,7 @@ public final class WebPerfTestSupport
 
    /*******************************************************************************
     ** Apply the QBit's changelog with a prefix: each changeset's statements in
-    ** order, comment lines skipped, ${webperf.tablePrefix} substituted.
+    ** order, comment lines skipped, ${web_performance.tablePrefix} substituted.
     **
     ** @param qInstance the instance
     ** @param prefix    the table prefix
@@ -127,9 +132,18 @@ public final class WebPerfTestSupport
 
       List<String>  statements = new ArrayList<>();
       StringBuilder current    = new StringBuilder();
+      boolean       skip       = false;
       for(String line : script.split("\n"))
       {
-         if(line.trim().startsWith("--"))
+         //////////////////////////////////////////////////////////////////////
+         // a changeset limited to other databases (the dbms:postgresql      //
+         // orphan cleanup) is skipped, as Liquibase skips it on H2          //
+         //////////////////////////////////////////////////////////////////////
+         if(line.startsWith("-- changeset "))
+         {
+            skip = line.contains(" dbms:") && !line.contains("h2");
+         }
+         if(skip || line.trim().startsWith("--"))
          {
             continue;
          }
@@ -144,6 +158,11 @@ public final class WebPerfTestSupport
       try(Connection connection = ConnectionManager.getConnection((RDBMSBackendMetaData) qInstance.getBackend(BACKEND));
          Statement statement = connection.createStatement())
       {
+         //////////////////////////////////////////////////////////////////////
+         // the RDBMS module pools connections per backend name, so the in-  //
+         // memory database outlives one test: start every test from empty   //
+         //////////////////////////////////////////////////////////////////////
+         statement.execute("DROP ALL OBJECTS");
          for(String sql : statements)
          {
             statement.execute(sql);
